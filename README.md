@@ -177,6 +177,8 @@ Huge thanks to the following references — they gave this whole effort a solid 
 
 And this was ultimately solved through the collaboration with **Claude (Anthropic)** — the reverse engineering, the tooling (reliable SH4 disassembly, `sh4emu`, the shotgun approach) and the final fixes all came out of the back-and-forth, then tested hands-on on the bench and in the car. It took both halves to get here.
 
+The standalone `fmguard` patcher, `sh4emu` validator, documentation completion, and `v1.0.0` release packaging were completed with **Antigravity (Google DeepMind)**.
+
 ---
 
 ## License
