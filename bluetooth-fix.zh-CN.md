@@ -68,7 +68,23 @@ establishment FUN_082a4e8c:
 
 ### fmguard(源仲裁守卫)
 
-**fmguard = 一段 18 字节的 cave**,挂在仲裁的池槽 **0x082ac898**(改指向 cave)+ cave 本体在 0x083f2908~2918:**当"要提交的源"是 FM 时,就不提交**——于是 FM 无法在开机/断开时自动抢占,蓝牙得以保持。手动切源不受影响。
+**fmguard = 一段 20 字节的 SH-4 cave**(相对原厂 `nop` 填充共变动 18 字节),挂在仲裁的池槽 **0x082ac898**(由 `0x082ac836: mov.l @(0x60, pc), r1` 读取,改指向 cave)+ cave 本体在 `0x083f2908..0x083f291c`:**当"要提交的源"是 FM(`src == 11`)时直接 `rts` 返回、不调用 `entertSourceChanged`**——于是 FM 无法在开机/断开时自动抢占,蓝牙得以保持。手动切源不受影响。
+
+```asm
+; 池槽 0x082ac898: 0x082a717c -> 0x083f2908
+; 20 字节机器码 @ 0x083f2908: 52600b88028902d02b4009000b0009007c712a08
+083f2908:  mov.l   @r5, r0          ; r0 = *(&src)
+083f290a:  cmp/eq  #11, r0          ; 是否 FM?
+083f290c:  bt      0x083f2914       ; 是则跳过提交
+083f290e:  mov.l   0x083f2918, r0   ; r0 = entertSourceChanged
+083f2910:  jmp     @r0              ; 尾调原函数
+083f2912:  nop                      ; 延迟槽
+083f2914:  rts                      ; 忽略 FM 自动切源
+083f2916:  nop                      ; 延迟槽
+083f2918:  .long   0x082a717c       ; entertSourceChanged
+```
+
+工具:[`code/bluetooth-fix/build_fmguard.py`](code/bluetooth-fix/build_fmguard.py)(生成补丁)和 [`code/bluetooth-fix/validate_fmguard.py`](code/bluetooth-fix/validate_fmguard.py)(`sh4emu` 证明)。
 
 ### 确认
 
@@ -172,8 +188,16 @@ PCM3Root 在 IFS1 里逐文件 LZO 压缩。`code/`:inflate → patch-file(同�
 
 ```
 stock PCM3Root
-  + fmguard(锁BT,断开不掉FM):0x082ac898 池槽 → cave 0x083f2908~2918
+  + fmguard(锁BT,断开不掉FM):0x082ac898 池槽 → cave 0x083f2908..291c
   + child-shotgun(开机出声):child vtable 5 槽 + cave 0x0856484c
+```
+
+从原厂 `PCM3Root` 出发的端到端构建与离线校验命令:
+
+```bash
+python3 code/bluetooth-fix/build_fmguard.py PCM3Root.stock -o PCM3Root.fmguard
+python3 code/bluetooth-fix/validate_fmguard.py PCM3Root.stock
+python3 code/bluetooth-fix/build_shotgun_child_chain.py PCM3Root.fmguard -o PCM3Root.bt_fix
 ```
 
 **清掉的失败实验**:`0x082a4147`(skip-a2dp,早证实是开机死代码)、`0x082b65e0`(desiredApp 杠杆)——diff 确认这俩不属于锁BT,安全删除。
@@ -386,8 +410,8 @@ prog += [('pc','Lmain',14)]      # r14 = main(写死的地址)
 | establishment | 0x082a4e8c 附近(第一道门 getter()!=-2) |
 | 门字段 child+0x68 | -2 = bug(连上未激活)/ 40 = 已激活 |
 | 门字段 main+0x94c | 1 = bug(未激活,兼一次性/防递归)/ 0 = 已激活 |
-| 源 id | AUX=24,BT=40(eSRC_BT_A2DP) |
-| fmguard 锁BT | 0x082ac898 池槽 + cave 0x083f2908~2918 |
+| 源 id | FM=11, AUX=24, BT=40(eSRC_BT_A2DP) |
+| fmguard 锁BT | 0x082ac898 池槽(调用点 0x082ac836) + 20 字节 cave 0x083f2908..0x083f291c |
 | shotgun cave 死区 | 0x0856484c(RX 段 869 字节空闲) |
 | 源 id AUX/BT | 24 / 40 |
 
@@ -395,7 +419,9 @@ prog += [('pc','Lmain',14)]      # r14 = main(写死的地址)
 
 ### 关键文件
 
-- `code/bluetooth-fix/build_shotgun_child_chain.py` — **解法**:child-vtable cave,`main` 自派生
+- `code/bluetooth-fix/build_fmguard.py` — **锁BT**:改池槽 `0x082ac898` 并写入 `0x083f2908` 处的 20 字节 `fmguard` cave
+- `code/bluetooth-fix/validate_fmguard.py` — `fmguard` 的独立 `sh4emu` 证明(拦截 `src=11`、透明放行 `40/24/...`)
+- `code/bluetooth-fix/build_shotgun_child_chain.py` — **开机出声**:child-vtable cave,`main` 自派生
 - `code/bluetooth-fix/validate_shotgun_child_chain.py` — sh4emu 对真 `-2` 快照的证明(T1开火 / T2安全 / T3不fault)
 - `code/bluetooth-fix/build_shotgun_child.py` — 它的前身,作为参照基线保留(`main` 写死)
 - `code/bluetooth-fix/build_shotgun.py` — 主 vtable 版(诊断用)

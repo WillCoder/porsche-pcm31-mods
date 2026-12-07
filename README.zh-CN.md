@@ -63,7 +63,7 @@
 
 **组成** = 原厂 `PCM3Root` + fmguard(锁BT)+ child-chain cave(开机出声),交付方式是**刷 IFS1**。
 
-- **fmguard** —— 挂在仲裁池槽 `0x082ac898` 上的一段 **18 字节 cave**:当"要提交的源"是 FM 时,就不提交。于是 FM 无法在开机/断开时自动抢占。手动切源不受影响。
+- **fmguard** —— 挂在仲裁池槽 `0x082ac898` -> `0x083f2908` 上的一段 **20 字节 cave**(改动 18 字节):当"要提交的源"是 FM(`11`)时直接返回、不调用 `entertSourceChanged`。于是 FM 无法在开机/断开时自动抢占。手动切源不受影响。
 - **child-vtable shotgun** —— 插桩 child 对象 vtable 的全部 5 个方法;连接事件调到哪一个,哪一个就在 bug 态下触发一次 AUX→BT,让 establishment 激活、出声。
 - **`main` 自派生** —— shotgun 最初把 `main`(`CPSoundPresCtrl` 单例)**写死了**。它是堆对象,**每次开机都漂** —— 六个 boot,六个不同地址。写死的地址一旦落在未映射页,**第一次解引用就 fault** → 看门狗 → 救不回来的那种砖。改法是从那个永远有效的指针出发,即分发的 `this`:
 
@@ -75,9 +75,11 @@
 
 | | 位置 |
 |---|---|
-| **解法** | [`code/bluetooth-fix/build_shotgun_child_chain.py`](code/bluetooth-fix/build_shotgun_child_chain.py) |
+| **锁BT(`fmguard`)** | [`code/bluetooth-fix/build_fmguard.py`](code/bluetooth-fix/build_fmguard.py) —— 将池槽 `0x082ac898` 指向 `0x083f2908` 处的 20 字节 cave |
+| **锁BT 离线证明** | [`code/bluetooth-fix/validate_fmguard.py`](code/bluetooth-fix/validate_fmguard.py) —— 独立 `sh4emu` 证明(拦 `11`,透明放行 `40`/`24`/...) |
+| **开机出声(`child-vtable shotgun`)** | [`code/bluetooth-fix/build_shotgun_child_chain.py`](code/bluetooth-fix/build_shotgun_child_chain.py) —— `main` 自派生 child vtable cave |
 | 它的前身(作为参照基线保留) | [`code/bluetooth-fix/build_shotgun_child.py`](code/bluetooth-fix/build_shotgun_child.py) —— 同一个 cave,但 `main` 写死会漂 |
-| 离线证明 | [`code/bluetooth-fix/validate_shotgun_child_chain.py`](code/bluetooth-fix/validate_shotgun_child_chain.py) —— 在 `sh4emu` 里对真实 `-2` 快照跑 cave:自派生 `main`、开火、且(含故意喂坏指针)绝不 fault |
+| 开机出声离线证明 | [`code/bluetooth-fix/validate_shotgun_child_chain.py`](code/bluetooth-fix/validate_shotgun_child_chain.py) —— 在 `sh4emu` 里对真实 `-2` 快照跑 cave:自派生 `main`、开火、且(含故意喂坏指针)绝不 fault |
 | 预检门 | [`code/common/verify_ifs_flashable.py`](code/common/verify_ifs_flashable.py) |
 | USB autorun 刷写 | [`code/bluetooth-fix/autorun/`](code/bluetooth-fix/autorun/) —— 零串口部署 |
 | 可刷固件 | **不含** —— 改过的专有固件;用这些工具 + 你自己 dump 的固件自行构建 |

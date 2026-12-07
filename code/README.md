@@ -24,7 +24,8 @@ Ships by **flashing IFS1** — runtime injection is not possible for these caves
 Full write-up: [`../bluetooth-fix.md`](../bluetooth-fix.md) ([简体中文](../bluetooth-fix.zh-CN.md)).
 
 **The caves**
-- **`build_shotgun_child_chain.py`** — **the final solution** (bench + real 9x1, cold-start verified). The child-vtable shotgun with the hardcoded `main` replaced by a runtime reverse-chain resolve `main = *(*(*(child+0x38)+0x08)+0x70)`, each hop bounds-guarded — no per-build address, and an unmapped intermediate bails cleanly instead of faulting.
+- **`build_fmguard.py`** — **lock-BT** (bench + real 9x1, cold-start verified). Repoints arbitration pool slot `0x082ac898` to a 20-byte SH-4 cave at `0x083f2908` that ignores automatic FM (`11`) submits while transparently forwarding every other source (`40`, `24`, ...).
+- **`build_shotgun_child_chain.py`** — **boot-sound** (bench + real 9x1, cold-start verified). The child-vtable shotgun with the hardcoded `main` replaced by a runtime reverse-chain resolve `main = *(*(*(child+0x38)+0x08)+0x70)`, each hop bounds-guarded — no per-build address, and an unmapped intermediate bails cleanly instead of faulting.
 - `build_shotgun_child.py` — its predecessor / reference baseline: same cave, but a hardcoded `main` that drifts per boot (its one flaw). Kept for comparison.
 - `build_shotgun.py` — the main-vtable shotgun (diagnostic; imported by the child version).
 - `build_auxkick_cave.py` — early AUX→BT cave template.
@@ -32,6 +33,7 @@ Full write-up: [`../bluetooth-fix.md`](../bluetooth-fix.md) ([简体中文](../b
 - `build_c1_vhook.py` — the vtable +0x44 hook cave (a dead end).
 
 **Proving it, then flashing it**
+- **`validate_fmguard.py`** — standalone `sh4emu` validator for `fmguard` (requires no proprietary binary; optional binary mode checks preconditions and diffs against stock `PCM3Root`).
 - **`validate_shotgun_child_chain.py`** — runs the cave in `sh4emu` against the real `-2` connect-bug snapshot: self-derives `main`, fires, never faults (incl. deliberately corrupted pointers).
 - `autorun/run.sh` + `copie_scr.sh` — the USB autorun flasher (verifies cksum + ARM file, runs `flashit -v`, one-shot). The `.ifs` payload is **not** included.
 - The preflight gate and the IFS pipeline live in `common/` — they are not Bluetooth-specific.

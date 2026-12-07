@@ -63,7 +63,7 @@ Two chapters of one chain of pain:
 
 **Composition** = stock `PCM3Root` + fmguard (lock-BT) + child-chain cave (boot-sound), delivered by **flashing IFS1**.
 
-- **fmguard** — an **18-byte cave** on the arbitration pool slot `0x082ac898`: when the source being submitted is FM, don't submit it. FM can no longer auto-seize at boot or on disconnect. Manual source switching is unaffected.
+- **fmguard** — a **20-byte cave** (18 changed bytes) on the arbitration pool slot `0x082ac898` -> `0x083f2908`: when the source being submitted is FM (`11`), return early without calling `entertSourceChanged`. FM can no longer auto-seize at boot or on disconnect. Manual source switching is unaffected.
 - **child-vtable shotgun** — instrument all 5 methods of the child object's vtable; whichever one the connect event calls triggers, in the bug state, a single AUX→BT, which activates the establishment and produces sound.
 - **The self-derived `main`** — the shotgun originally **hardcoded `main`** (the `CPSoundPresCtrl` singleton), which is a heap object that **drifts every boot** — six boots, six different addresses. A hardcoded address landing on an unmapped page faults on the *first* dereference → watchdog → the brick you cannot recover. The fix derives it from the one pointer that is always valid, the dispatch `this`:
 
@@ -75,9 +75,11 @@ Two chapters of one chain of pain:
 
 | | Location |
 |---|---|
-| **The solution** | [`code/bluetooth-fix/build_shotgun_child_chain.py`](code/bluetooth-fix/build_shotgun_child_chain.py) |
+| **lock-BT (`fmguard`)** | [`code/bluetooth-fix/build_fmguard.py`](code/bluetooth-fix/build_fmguard.py) — repoints pool slot `0x082ac898` to the 20-byte cave at `0x083f2908` |
+| **lock-BT offline proof** | [`code/bluetooth-fix/validate_fmguard.py`](code/bluetooth-fix/validate_fmguard.py) — standalone `sh4emu` proof (blocks FM `11`, forwards `40`/`24`/...) |
+| **boot-sound (`child-vtable shotgun`)** | [`code/bluetooth-fix/build_shotgun_child_chain.py`](code/bluetooth-fix/build_shotgun_child_chain.py) — self-derived `main` cave on child vtable |
 | Its predecessor (reference baseline) | [`code/bluetooth-fix/build_shotgun_child.py`](code/bluetooth-fix/build_shotgun_child.py) — same cave, hardcoded `main` |
-| Offline proof | [`code/bluetooth-fix/validate_shotgun_child_chain.py`](code/bluetooth-fix/validate_shotgun_child_chain.py) — runs the cave in `sh4emu` against the real `-2` snapshot: self-derives `main`, fires, never faults (incl. deliberately corrupted pointers) |
+| boot-sound offline proof | [`code/bluetooth-fix/validate_shotgun_child_chain.py`](code/bluetooth-fix/validate_shotgun_child_chain.py) — runs the cave in `sh4emu` against the real `-2` snapshot: self-derives `main`, fires, never faults (incl. deliberately corrupted pointers) |
 | Preflight gate | [`code/common/verify_ifs_flashable.py`](code/common/verify_ifs_flashable.py) |
 | USB autorun flasher | [`code/bluetooth-fix/autorun/`](code/bluetooth-fix/autorun/) — zero-serial deployment |
 | Flashable firmware | **not included** — modified proprietary firmware; build your own from your own dump |

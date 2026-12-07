@@ -68,7 +68,23 @@ This part states what shipped and why it works: the fmguard cave for lock-BT, th
 
 ### fmguard (a source-arbitration guard)
 
-**fmguard = an 18-byte cave**, hung on the arbitration pool slot **0x082ac898** (repointed to the cave) with the cave body at 0x083f2908~2918: **when the source being submitted is FM, don't submit it** — so FM can no longer auto-seize the source at boot/disconnect, and Bluetooth holds. Manual source switching is unaffected.
+**fmguard = a 20-byte SH-4 cave** (18 bytes differ from the original `nop` padding), hung on the arbitration pool slot **0x082ac898** (loaded at `0x082ac836`: `mov.l @(0x60, pc), r1` and repointed to the cave) with the cave body at `0x083f2908..0x083f291c`: **when the source being submitted is FM (`src == 11`), return immediately (`rts`) without calling `entertSourceChanged`** — so FM can no longer auto-seize the source at boot or disconnect, and Bluetooth holds. Manual source switching is unaffected.
+
+```asm
+; pool slot 0x082ac898: 0x082a717c -> 0x083f2908
+; raw 20 bytes @ 0x083f2908: 52600b88028902d02b4009000b0009007c712a08
+083f2908:  mov.l   @r5, r0          ; r0 = *(&src)
+083f290a:  cmp/eq  #11, r0          ; FM source?
+083f290c:  bt      0x083f2914       ; yes -> skip commit
+083f290e:  mov.l   0x083f2918, r0   ; r0 = entertSourceChanged
+083f2910:  jmp     @r0              ; tail-jump to original
+083f2912:  nop                      ; delay slot
+083f2914:  rts                      ; ignore FM submit
+083f2916:  nop                      ; delay slot
+083f2918:  .long   0x082a717c       ; entertSourceChanged
+```
+
+Tools: [`code/bluetooth-fix/build_fmguard.py`](code/bluetooth-fix/build_fmguard.py) (patcher) and [`code/bluetooth-fix/validate_fmguard.py`](code/bluetooth-fix/validate_fmguard.py) (`sh4emu` proof).
 
 ### Confirmation
 
@@ -167,8 +183,16 @@ I wanted a clean version that keeps only the effective changes. Diffing the prov
 
 ```
 stock PCM3Root
-  + fmguard (lock-BT, doesn't drop to FM on disconnect): pool slot 0x082ac898 → cave 0x083f2908~2918
+  + fmguard (lock-BT, doesn't drop to FM on disconnect): pool slot 0x082ac898 → cave 0x083f2908..291c
   + child-shotgun (boot sound): 5 child-vtable slots + cave 0x0856484c
+```
+
+End-to-end build & offline verification from stock `PCM3Root`:
+
+```bash
+python3 code/bluetooth-fix/build_fmguard.py PCM3Root.stock -o PCM3Root.fmguard
+python3 code/bluetooth-fix/validate_fmguard.py PCM3Root.stock
+python3 code/bluetooth-fix/build_shotgun_child_chain.py PCM3Root.fmguard -o PCM3Root.bt_fix
 ```
 
 **Failed experiments removed**: `0x082a4147` (skip-a2dp, long proven to be boot dead code) and `0x082b65e0` (the desiredApp lever) — the diff confirmed neither belongs to lock-BT, so they are safe to remove.
@@ -384,13 +408,15 @@ An earlier attempt had *added* `main+0x944 = 1` to the cave on a wrong hypothesi
 | establishment | around 0x082a4e8c (GATE 1: getter() != -2) |
 | gate field child+0x68 | -2 = bug (connected but not activated) / 40 = activated |
 | gate field main+0x94c | 1 = bug (not activated; also one-shot/recursion gate) / 0 = activated |
-| source ids | AUX=24, BT=40 (eSRC_BT_A2DP) |
-| fmguard lock-BT | pool slot 0x082ac898 + cave 0x083f2908~2918 |
+| source ids | FM=11, AUX=24, BT=40 (eSRC_BT_A2DP) |
+| fmguard lock-BT | pool slot 0x082ac898 (caller 0x082ac836) + 20-byte cave 0x083f2908..0x083f291c |
 | shotgun cave dead zone | 0x0856484c (869 free bytes in the RX segment) |
 
 ### Key Files
 
-- `code/bluetooth-fix/build_shotgun_child_chain.py` — **the solution**: child-vtable cave with the self-derived `main`
+- `code/bluetooth-fix/build_fmguard.py` — **lock-BT**: patches pool slot `0x082ac898` and writes the 20-byte `fmguard` cave at `0x083f2908`
+- `code/bluetooth-fix/validate_fmguard.py` — standalone `sh4emu` proof for `fmguard` (blocks `src=11`, transparently passes `40/24/...`)
+- `code/bluetooth-fix/build_shotgun_child_chain.py` — **boot-sound**: child-vtable cave with the self-derived `main`
 - `code/bluetooth-fix/validate_shotgun_child_chain.py` — sh4emu proof against the real `-2` snapshot (T1 fires / T2 safe / T3 no fault)
 - `code/bluetooth-fix/build_shotgun_child.py` — its predecessor, kept as the reference baseline (hardcoded `main`)
 - `code/bluetooth-fix/build_shotgun.py` — main-vtable version (diagnostic)

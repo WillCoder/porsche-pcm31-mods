@@ -163,12 +163,21 @@ def apply_to(binpath):
     return bytes(b),code,cbase,stubs
 
 if __name__=="__main__":
-    import sys
-    binpath=sys.argv[1] if len(sys.argv)>1 else "firmware-cache/patch-lab/chn-fmguard-boot-MOPF/PCM3Root.CHN.fmboot"
-    code,base,stubs,slots,slen=build(binpath)
-    print("shotgun-CHILD-CHAIN @0x%08x total=%d shared=%d  ESC=0x%08x  HI=0x%08x"%(
-        base,len(code),slen,ESC,HI))
-    print("child slots:",[hex(s) for s in slots])
-    print("thunks:",[hex(sv) for sv,_ in stubs])
-    open("dev/_child_chain.bin","wb").write(code[:slen])
-    print("disasm shared: docker run --rm -v $PWD:/w sh4gdb:latest objdump -D -b binary -m sh4 -EL --adjust-vma=0x%08x /w/dev/_child_chain.bin"%base)
+    import argparse, hashlib, os
+    ap=argparse.ArgumentParser(description="Apply child-vtable shotgun cave (boot sound) to PCM3Root.")
+    ap.add_argument("binpath",nargs="?",default="firmware-cache/patch-lab/chn-fmguard-boot-MOPF/PCM3Root.CHN.fmboot",help="Input PCM3Root binary (with fmguard already applied)")
+    ap.add_argument("-o","--out",help="Write patched PCM3Root binary to this path")
+    args=ap.parse_args()
+    if args.out:
+        patched,code,base,stubs=apply_to(args.binpath)
+        open(args.out,"wb").write(patched)
+        print("Wrote %s (%d bytes, sha256=%s)"%(args.out,len(patched),hashlib.sha256(patched).hexdigest()))
+    else:
+        code,base,stubs,slots,slen=build(args.binpath)
+        print("shotgun-CHILD-CHAIN @0x%08x total=%d shared=%d  ESC=0x%08x  HI=0x%08x"%(
+            base,len(code),slen,ESC,HI))
+        print("child slots:",[hex(s) for s in slots])
+        print("thunks:",[hex(sv) for sv,_ in stubs])
+        if os.path.isdir("dev"):
+            open("dev/_child_chain.bin","wb").write(code[:slen])
+            print("disasm shared: docker run --rm -v $PWD:/w sh4gdb:latest objdump -D -b binary -m sh4 -EL --adjust-vma=0x%08x /w/dev/_child_chain.bin"%base)
